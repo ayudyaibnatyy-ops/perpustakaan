@@ -8,6 +8,7 @@ use App\Models\Category;
 use App\Models\Loan;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -19,10 +20,11 @@ class ReportController extends Controller
      */
     public function index(Request $request): Response
     {
-        $startDate = $request->query('start_date');
-        $endDate = $request->query('end_date');
-        $status = $request->query('status');
-        $categoryId = $request->query('category_id');
+        $filters = $this->normalizeReportFilters($request);
+        $startDate = $filters['start_date'];
+        $endDate = $filters['end_date'];
+        $status = $filters['status'];
+        $categoryId = $filters['category_id'];
 
         $baseQuery = Loan::query();
 
@@ -116,10 +118,11 @@ class ReportController extends Controller
      */
     public function exportCsv(Request $request): StreamedResponse
     {
-        $startDate = $request->query('start_date');
-        $endDate = $request->query('end_date');
-        $status = $request->query('status');
-        $categoryId = $request->query('category_id');
+        $filters = $this->normalizeReportFilters($request);
+        $startDate = $filters['start_date'];
+        $endDate = $filters['end_date'];
+        $status = $filters['status'];
+        $categoryId = $filters['category_id'];
 
         $query = Loan::query()->with(['user', 'book.category']);
 
@@ -192,5 +195,61 @@ class ReportController extends Controller
 
             fclose($output);
         }, $filename, $headers);
+    }
+
+    /**
+     * Normalize report query filters and ignore placeholder values such as "all".
+     *
+     * @return array{start_date: ?string, end_date: ?string, status: ?string, category_id: ?int}
+     */
+    private function normalizeReportFilters(Request $request): array
+    {
+        $startDate = $this->normalizeDateFilter($request->query('start_date'));
+        $endDate = $this->normalizeDateFilter($request->query('end_date'));
+
+        $status = $request->query('status');
+        if (is_string($status)) {
+            $status = trim($status);
+        }
+        if ($status === null || $status === '' || in_array(strtolower((string) $status), ['all', 'semua'], true)) {
+            $status = null;
+        }
+
+        $categoryId = $request->query('category_id');
+        if (is_string($categoryId)) {
+            $categoryId = trim($categoryId);
+        }
+        if ($categoryId === null || $categoryId === '' || in_array(strtolower((string) $categoryId), ['all', 'semua'], true)) {
+            $categoryId = null;
+        } elseif (! is_numeric($categoryId)) {
+            $categoryId = null;
+        } else {
+            $categoryId = (int) $categoryId;
+        }
+
+        return [
+            'start_date' => $startDate,
+            'end_date' => $endDate,
+            'status' => $status,
+            'category_id' => $categoryId,
+        ];
+    }
+
+    private function normalizeDateFilter(mixed $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        $value = trim((string) $value);
+        if ($value === '' || in_array(strtolower($value), ['all', 'semua'], true)) {
+            return null;
+        }
+
+        try {
+            return Carbon::parse($value)->toDateString();
+        } catch (\Throwable) {
+            return null;
+        }
     }
 }

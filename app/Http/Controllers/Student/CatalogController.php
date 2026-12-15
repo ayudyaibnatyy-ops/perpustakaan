@@ -3,12 +3,14 @@
 namespace App\Http\Controllers\Student;
 
 use App\Enums\LoanStatus;
+use App\Enums\Role;
 use App\Http\Controllers\Controller;
 use App\Models\Book;
 use App\Models\Category;
 use App\Models\LibrarySetting;
 use App\Models\Loan;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -22,7 +24,7 @@ class CatalogController extends Controller
 
         $booksQuery = Book::with('category');
 
-        if (! empty($search)) {
+        if (!empty($search)) {
             $booksQuery->where(function ($query) use ($search) {
                 $query->where('title', 'like', "%{$search}%")
                     ->orWhere('author', 'like', "%{$search}%")
@@ -30,7 +32,7 @@ class CatalogController extends Controller
             });
         }
 
-        if (! empty($categorySlug)) {
+        if (!empty($categorySlug)) {
             $booksQuery->whereHas('category', function ($query) use ($categorySlug) {
                 $query->where('slug', $categorySlug);
             });
@@ -40,7 +42,8 @@ class CatalogController extends Controller
             $booksQuery->where('stock', '>', 0);
         }
 
-        $books = $booksQuery->latest('id')
+        $books = $booksQuery
+            ->latest('id')
             ->paginate(12)
             ->withQueryString();
 
@@ -66,16 +69,21 @@ class CatalogController extends Controller
         $settings = LibrarySetting::first();
         $maxActiveLoans = $settings?->max_active_loans ?? 3;
 
-        $user = auth()->user();
+        $user = Auth::user();
+
         $canBorrow = true;
         $cannotBorrowReason = null;
 
-        if (! $book->isAvailable()) {
+        if (!$book->isAvailable()) {
             $canBorrow = false;
             $cannotBorrowReason = 'Stok buku saat ini sedang habis.';
-        } elseif ($user && $user->isSiswa()) {
+        } elseif ($user && $user->role === Role::SISWA) {
             $activeLoansCount = Loan::where('user_id', $user->id)
-                ->whereIn('status', [LoanStatus::DIPROSES, LoanStatus::DIPINJAM, LoanStatus::TERLAMBAT])
+                ->whereIn('status', [
+                    LoanStatus::DIPROSES,
+                    LoanStatus::DIPINJAM,
+                    LoanStatus::TERLAMBAT,
+                ])
                 ->count();
 
             if ($activeLoansCount >= $maxActiveLoans) {
